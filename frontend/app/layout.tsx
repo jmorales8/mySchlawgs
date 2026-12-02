@@ -21,7 +21,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "mySchlawgs | The good dog gallery",
+  title: "mySchlawgs",
   description: "A growing photo roll of very good schlawgs.",
 };
 
