@@ -1,10 +1,13 @@
 using Backend.Models;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Backend.Data;
 
-public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
+    // Keys that encrypt the session cookie; stored here so sessions survive restarts and work across replicas.
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<AnimalProfile> AnimalProfiles => Set<AnimalProfile>();
     public DbSet<VoteSnapshot> VoteSnapshots => Set<VoteSnapshot>();
     public DbSet<AnimalCatalogEntry> AnimalCatalog => Set<AnimalCatalogEntry>();
@@ -29,6 +32,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
         var bugReport = modelBuilder.Entity<BugReport>();
         bugReport.ToTable("bug_reports");
         bugReport.Property(r => r.Title).HasMaxLength(120);

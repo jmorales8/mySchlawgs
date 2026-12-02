@@ -2,6 +2,8 @@ using Backend.Data;
 using Backend.Endpoints;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Backend.Models;
 using Backend.Security;
@@ -84,11 +86,30 @@ builder.Services.AddRateLimiter(options =>
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
 });
+// Behind reverse proxies (e.g. Cloudflare Tunnel -> frontend -> API) the connection comes from the last proxy, so
+// every visitor would share one rate-limit bucket. List the proxies' networks in Hosting:TrustedProxyNetworks
+// (e.g. Hosting__TrustedProxyNetworks__0=10.244.0.0/16) to take the client address from X-Forwarded-For instead.
+// Only hops from those networks are believed; unset = off (behaviour as before).
+var trustedProxyNetworks = builder.Configuration.GetSection("Hosting:TrustedProxyNetworks").Get<string[]>() ?? [];
+if (trustedProxyNetworks.Length > 0)
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+        options.ForwardLimit = null;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        foreach (var network in trustedProxyNetworks) options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+    });
+// Session cookies are encrypted with data-protection keys; keep them in the database so sign-ins survive
+// restarts and redeploys, and every replica can read every cookie.
+builder.Services.AddDataProtection().SetApplicationName("myschlawgs").PersistKeysToDbContext<AppDbContext>();
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")
         ?? throw new InvalidOperationException("Connection string 'Postgres' is missing.")));
 
 var app = builder.Build();
+if (trustedProxyNetworks.Length > 0)
+    app.UseForwardedHeaders();
 
 if (app.Environment.IsDevelopment())
 {

@@ -63,6 +63,14 @@ Use a private backend service. The hosting edge serves HTTPS and redirects publi
 
 Supply `ConnectionStrings__Postgres`, the Production CAPTCHA settings, and any Resend settings as runtime environment variables. Configure the backend pre-deploy command as `./efbundle` to apply migrations using the configured PostgreSQL connection before the API starts.
 
+The backend sees the address of the last proxy in front of it (the Next.js service), so rate limits keyed by IP would put every visitor in one bucket. List the proxies' private networks in `Hosting__TrustedProxyNetworks__0`, `Hosting__TrustedProxyNetworks__1`, … (CIDR, e.g. `10.244.0.0/16`) to take the visitor's address from `X-Forwarded-For` instead; only hops from those networks are trusted. Left unset, nothing changes.
+
+The keys that encrypt session cookies live in the database (`data_protection_keys`), so sign-ins survive restarts and redeploys and work with more than one backend replica.
+
+### Container images
+
+`.github/workflows/build-and-publish-images.yml` builds both images on every pull request (build only) and publishes them to GitHub Container Registry: a push to `beta` produces `ghcr.io/<owner>/myschlawgs-backend:beta` and `:sha-<commit>` (same for `myschlawgs-frontend`), and a `v1.2.3` tag produces `:1.2.3` and `:1.2`. The frontend image is built from `frontend/Dockerfile`; Next.js fixes its `/api` rewrite at build time, so the API address is the `PHOTO_API_URL` build argument (default `http://backend:8080`). Both images run as a non-root user.
+
 Verification links expire after one hour, are single-use, and are replaced by a new request. Only their SHA-256 hashes are stored. Sending is limited to once per minute and five requests per account per hour. A replacement email does not change the verified address until confirmed. Confirmed addresses are unique across accounts. Emails are available only through authenticated email settings, never public profile responses.
 
 ### Password recovery
